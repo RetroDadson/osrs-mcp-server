@@ -18,7 +18,7 @@ describe('SetupInstructions', () => {
   });
 
   it('shows the login name and hides the token behind a reveal button', async () => {
-    vi.mocked(api.getSyncStatus).mockResolvedValue({ lastUpdated: undefined });
+    vi.mocked(api.getSyncStatus).mockResolvedValue({ lastSynced: undefined });
     storeLogin('mylogin', 'super-secret-token');
     const user = userEvent.setup();
     renderWithProviders(<SetupInstructions />, ['/setup-instructions']);
@@ -31,7 +31,7 @@ describe('SetupInstructions', () => {
   });
 
   it('shows the live connection status', async () => {
-    vi.mocked(api.getSyncStatus).mockResolvedValue({ lastUpdated: '2026-01-01T12:00:00.000Z' });
+    vi.mocked(api.getSyncStatus).mockResolvedValue({ lastSynced: '2026-01-01T12:00:00.000Z' });
     storeLogin('mylogin', 'super-secret-token');
     renderWithProviders(<SetupInstructions />, ['/setup-instructions']);
 

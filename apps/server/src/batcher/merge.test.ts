@@ -4,7 +4,6 @@ import { deduplicateBatch, hasValidDeposits, mergeDeposited, mergeLoginUpdate } 
 
 const BLANK_UPDATE: PendingUpdate = {
   loginId: '1',
-  stats: undefined,
   skills: undefined,
   quests: undefined,
   inventory: undefined,
@@ -13,7 +12,6 @@ const BLANK_UPDATE: PendingUpdate = {
   sharedBank: undefined,
   runePouch: undefined,
   quiver: undefined,
-  interacting: undefined,
   seedVault: undefined,
   deposited: undefined,
   diaryVars: undefined,
@@ -66,15 +64,15 @@ describe('mergeDeposited', () => {
 
 describe('mergeLoginUpdate', () => {
   it('overwrites a field when newer provides it', () => {
-    const older = loginUpdate({ stats: [1, 1, 1] });
-    const newer = loginUpdate({ stats: [2, 2, 2] });
-    expect(mergeLoginUpdate(older, newer).stats).toEqual([2, 2, 2]);
+    const older = loginUpdate({ quiver: [1, 1] });
+    const newer = loginUpdate({ quiver: [2, 2] });
+    expect(mergeLoginUpdate(older, newer).quiver).toEqual([2, 2]);
   });
 
   it('keeps the older value when newer leaves the field undefined', () => {
-    const older = loginUpdate({ stats: [1, 1, 1] });
+    const older = loginUpdate({ quiver: [1, 1] });
     const newer = loginUpdate({ skills: [1, 2, 3] });
-    expect(mergeLoginUpdate(older, newer).stats).toEqual([1, 1, 1]);
+    expect(mergeLoginUpdate(older, newer).quiver).toEqual([1, 1]);
   });
 
   it('lets an explicit empty array from newer win (still "provided")', () => {
@@ -106,7 +104,7 @@ describe('mergeLoginUpdate', () => {
   });
 
   it('merges every other snapshot field independently', () => {
-    const older = loginUpdate({ skills: new Array(24).fill(1), interacting: undefined });
+    const older = loginUpdate({ skills: new Array(24).fill(1) });
     const newer = loginUpdate({
       combatAchievements: [1, 2, 3, 4, 5, 6],
       slayerTask: { task: 'Gargoyles', amount_remaining: 5, initial_amount: 10, points: 1, task_streak: 1, wilderness_streak: 0 },
@@ -120,10 +118,10 @@ describe('mergeLoginUpdate', () => {
 
 describe('deduplicateBatch', () => {
   it('merges multiple updates for the same loginId in received order', () => {
-    const items = [loginUpdate({ stats: [1, 1, 1] }), loginUpdate({ skills: [9, 9, 9] })];
+    const items = [loginUpdate({ quiver: [1, 1] }), loginUpdate({ skills: [9, 9, 9] })];
     const result = deduplicateBatch(items);
     expect(result).toHaveLength(1);
-    expect(result[0]?.stats).toEqual([1, 1, 1]);
+    expect(result[0]?.quiver).toEqual([1, 1]);
     expect(result[0]?.skills).toEqual([9, 9, 9]);
   });
 

@@ -15,6 +15,7 @@ const ENV_KEYS = [
   'HCAPTCHA_ENABLED',
   'HCAPTCHA_SITEKEY',
   'HCAPTCHA_SECRET',
+  'UPDATE_MIN_INTERVAL_MS',
 ] as const;
 
 describe('loadConfig', () => {
@@ -70,6 +71,7 @@ describe('loadConfig', () => {
     const config = loadConfig();
     expect(config.port).toBe(8080);
     expect(config.logLevel).toBe('info');
+    expect(config.updateMinIntervalMs).toBe(1000);
     expect(config.hcaptcha).toEqual({ enabled: false, sitekey: '', secret: '' });
   });
 
@@ -81,9 +83,11 @@ describe('loadConfig', () => {
     process.env.HCAPTCHA_ENABLED = 'true';
     process.env.HCAPTCHA_SITEKEY = 'site123';
     process.env.HCAPTCHA_SECRET = 'secret123';
+    process.env.UPDATE_MIN_INTERVAL_MS = '0';
 
     const config = loadConfig();
     expect(config.port).toBe(9000);
+    expect(config.updateMinIntervalMs).toBe(0);
     expect(config.logLevel).toBe('warn');
     expect(config.hcaptcha).toEqual({ enabled: true, sitekey: 'site123', secret: 'secret123' });
   });

@@ -1,5 +1,5 @@
 import type { Kysely } from 'kysely';
-import type { AccountType } from '@osrs-mcp/shared';
+import type { AccountType, SyncEvent } from '@osrs-mcp/shared';
 import type { Database } from './types.js';
 
 export interface SlayerTaskCompletionInput {
@@ -7,6 +7,7 @@ export interface SlayerTaskCompletionInput {
   master: string | null;
   amountCompleted: number;
   outcome: string;
+  completedAt: Date;
 }
 
 export async function recordSlayerTaskCompletion(
@@ -22,20 +23,75 @@ export async function recordSlayerTaskCompletion(
       master: input.master,
       amount_completed: input.amountCompleted,
       outcome: input.outcome,
+      completed_at: input.completedAt,
     })
     .execute();
 }
 
-export async function recordClueCompletion(db: Kysely<Database>, loginId: string, tier: string): Promise<void> {
-  await db.insertInto('clue_completions').values({ login_id: loginId, tier }).execute();
+export async function recordClueCompletion(
+  db: Kysely<Database>,
+  loginId: string,
+  tier: string,
+  completedAt: Date,
+): Promise<void> {
+  await db.insertInto('clue_completions').values({ login_id: loginId, tier, completed_at: completedAt }).execute();
 }
 
-export interface DeathInput {
-  killer: string | null;
+/** How far ahead of server time an event may claim to have happened (client clock drift). */
+export const OCCURRED_AT_MAX_SKEW_MS = 5 * 60 * 1000;
+/** Oldest an event may claim to be - a sync queue is drained hourly, so anything older is a bad clock. */
+export const OCCURRED_AT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * When an event happened, as reported by the plugin, clamped to a sane window. Clamping (rather
+ * than rejecting the whole update) means one bad client clock can't wedge a sync that the plugin
+ * would otherwise keep retrying with the same events. Missing means "now" (receipt time).
+ */
+export function resolveOccurredAt(occurredAt: string | undefined, now: Date = new Date()): Date {
+  if (occurredAt === undefined) return now;
+  const millis = Date.parse(occurredAt);
+  if (Number.isNaN(millis)) return now;
+  if (millis > now.getTime() + OCCURRED_AT_MAX_SKEW_MS) return now;
+  const oldest = now.getTime() - OCCURRED_AT_MAX_AGE_MS;
+  return new Date(Math.max(millis, oldest));
 }
 
-export async function recordDeath(db: Kysely<Database>, loginId: string, input: DeathInput): Promise<void> {
-  await db.insertInto('deaths').values({ login_id: loginId, killer: input.killer }).execute();
+/** Writes every event from one sync atomically, so a failed sync that the plugin retries doesn't half-duplicate. */
+export async function recordSyncEvents(
+  db: Kysely<Database>,
+  loginId: string,
+  events: readonly SyncEvent[],
+  now: Date = new Date(),
+): Promise<void> {
+  const clues = events.filter((e) => e.type === 'clue_completed');
+  const slayerTasks = events.filter((e) => e.type === 'slayer_task_completed');
+  if (clues.length === 0 && slayerTasks.length === 0) return;
+
+  await db.transaction().execute(async (trx) => {
+    if (clues.length > 0) {
+      await trx
+        .insertInto('clue_completions')
+        .values(
+          clues.map((e) => ({ login_id: loginId, tier: e.tier, completed_at: resolveOccurredAt(e.occurred_at, now) })),
+        )
+        .execute();
+    }
+    if (slayerTasks.length > 0) {
+      await trx
+        .insertInto('slayer_task_history')
+        .values(
+          slayerTasks.map((e) => ({
+            login_id: loginId,
+            task: e.task,
+            master: e.master ?? null,
+            amount_completed: e.amount_completed,
+            outcome: e.outcome,
+            completed_at: resolveOccurredAt(e.occurred_at, now),
+          })),
+        )
+        .execute();
+    }
+  });
 }
 
 export async function upsertHiscoreActivity(
@@ -161,23 +217,6 @@ export async function getClueCompletions(
 
   const rows = await query.execute();
   return rows.map((r) => ({ tier: r.tier, completedAt: r.completed_at }));
-}
-
-export interface DeathEntry {
-  diedAt: Date;
-  killer: string | null;
-}
-
-export async function getDeaths(db: Kysely<Database>, loginId: string, limit: number): Promise<DeathEntry[]> {
-  const rows = await db
-    .selectFrom('deaths')
-    .select(['died_at', 'killer'])
-    .where('login_id', '=', loginId)
-    .orderBy('died_at', 'desc')
-    .limit(limit)
-    .execute();
-
-  return rows.map((r) => ({ diedAt: r.died_at, killer: r.killer }));
 }
 
 export async function getHiscoreActivities(db: Kysely<Database>, loginId: string): Promise<Record<string, number>> {

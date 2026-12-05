@@ -1,20 +1,6 @@
 import { z } from 'zod';
 import { AccountTypeSchema, CropStateSchema, SlayerTaskOutcomeSchema, ClueTierSchema } from './enums.js';
 
-/**
- * What the player is currently interacting with: the target's name and health only. The target's
- * location is deliberately not accepted, since it would reveal the player's own position.
- */
-export const InteractingSchema = z
-  .object({
-    name: z.string(),
-    scale: z.number().int(),
-    ratio: z.number().int(),
-    last_updated: z.iso.datetime({ offset: true }).optional(),
-  })
-  .strict();
-export type Interacting = z.infer<typeof InteractingSchema>;
-
 export const FarmingPatchSchema = z
   .object({
     name: z.string(),
@@ -45,6 +31,35 @@ export const RenameLoginSchema = z
   .strict();
 export type RenameLogin = z.infer<typeof RenameLoginSchema>;
 
+const OccurredAtSchema = z.iso.datetime({ offset: true }).optional();
+
+export const SlayerTaskCompletedEventSchema = z
+  .object({
+    type: z.literal('slayer_task_completed'),
+    occurred_at: OccurredAtSchema,
+    task: z.string(),
+    master: z.string().optional(),
+    amount_completed: z.number().int(),
+    outcome: SlayerTaskOutcomeSchema,
+  })
+  .strict();
+export type SlayerTaskCompletedEvent = z.infer<typeof SlayerTaskCompletedEventSchema>;
+
+export const ClueCompletedEventSchema = z
+  .object({
+    type: z.literal('clue_completed'),
+    occurred_at: OccurredAtSchema,
+    tier: ClueTierSchema,
+  })
+  .strict();
+export type ClueCompletedEvent = z.infer<typeof ClueCompletedEventSchema>;
+
+export const SyncEventSchema = z.discriminatedUnion('type', [SlayerTaskCompletedEventSchema, ClueCompletedEventSchema]);
+export type SyncEvent = z.infer<typeof SyncEventSchema>;
+
+/** Generous cap on events per sync - an hour of play produces a handful, not hundreds. */
+export const MAX_EVENTS_PER_SYNC = 200;
+
 /**
  * Partial update payload for `POST /api/update`. Every field except `name` is optional (a
  * `null`/absent field means "unchanged", not "clear the value"). `name` is no longer used to
@@ -52,11 +67,16 @@ export type RenameLogin = z.infer<typeof RenameLoginSchema>;
  * for its own internal stale-state gating, so it stays required on the wire.
  *
  * The player's position and world number are deliberately not part of this payload: together they
- * are enough to find a player in-game, and they add nothing for an AI assistant.
+ * are enough to find a player in-game, and they add nothing for an AI assistant. Nor is anything that
+ * only means something in real time (current HP/prayer/run energy, the NPC being fought): the plugin
+ * sends an hourly snapshot (plus on-demand syncs), so those would always be stale. Unknown keys from
+ * older plugin builds are stripped, not rejected.
+ *
+ * `events` carries discrete things that happened since the last sync, each stamped with when it
+ * happened in-game, so they keep their real time even though they arrive in a later batch.
  */
 export const LoginUpdateSchema = z.object({
   name: z.string(),
-  stats: z.array(z.number().int()).optional(),
   skills: z.array(z.number().int()).optional(),
   quests: z.array(z.number().int().min(0).max(255)).optional(),
   inventory: z.array(z.number().int()).optional(),
@@ -65,7 +85,6 @@ export const LoginUpdateSchema = z.object({
   shared_bank: z.array(z.number().int()).optional(),
   rune_pouch: z.array(z.number().int()).optional(),
   quiver: z.array(z.number().int()).optional(),
-  interacting: InteractingSchema.optional(),
   seed_vault: z.array(z.number().int()).optional(),
   deposited: z.array(z.number().int()).optional(),
   diary_vars: z.array(z.number().int()).optional(),
@@ -75,41 +94,20 @@ export const LoginUpdateSchema = z.object({
   combat_achievements: z.array(z.number().int()).optional(),
   farming_patches: z.array(FarmingPatchSchema).optional(),
   account_type: AccountTypeSchema.optional(),
+  events: z.array(SyncEventSchema).max(MAX_EVENTS_PER_SYNC).optional(),
   last_updated: z.iso.datetime({ offset: true }).optional(),
 });
 export type LoginUpdate = z.infer<typeof LoginUpdateSchema>;
 
-/** Full login snapshot as returned by `get-data` / the MCP tools - same shape as `LoginUpdateSchema`. */
-export const LoginSnapshotSchema = LoginUpdateSchema;
+/**
+ * Full login snapshot as returned by `get-data` / the MCP tools - `LoginUpdateSchema` minus the
+ * write-only `events`, plus `last_synced`: when the plugin last synced, which (unlike
+ * `last_updated`, the newest per-field change) is how fresh the snapshot actually is.
+ */
+export const LoginSnapshotSchema = LoginUpdateSchema.omit({ events: true }).extend({
+  last_synced: z.iso.datetime({ offset: true }).optional(),
+});
 export type LoginSnapshot = z.infer<typeof LoginSnapshotSchema>;
-
-export const SlayerTaskCompletionSchema = z
-  .object({
-    name: z.string(),
-    task: z.string(),
-    master: z.string().optional(),
-    amount_completed: z.number().int(),
-    outcome: SlayerTaskOutcomeSchema,
-  })
-  .strict();
-export type SlayerTaskCompletion = z.infer<typeof SlayerTaskCompletionSchema>;
-
-export const ClueCompletionSchema = z
-  .object({
-    name: z.string(),
-    tier: ClueTierSchema,
-  })
-  .strict();
-export type ClueCompletion = z.infer<typeof ClueCompletionSchema>;
-
-/** A player death. Deliberately carries no location: where a player died is not collected. */
-export const DeathEventSchema = z
-  .object({
-    name: z.string(),
-    killer: z.string().optional(),
-  })
-  .strict();
-export type DeathEvent = z.infer<typeof DeathEventSchema>;
 
 export const CreateLoginRequestSchema = z
   .object({

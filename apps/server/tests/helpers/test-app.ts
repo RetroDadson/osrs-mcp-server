@@ -13,6 +13,8 @@ function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     logLevel: 'error',
     databaseUrl: '',
     authSecret: TEST_SECRET,
+    // Off by default so tests can post updates back to back; the abuse guard has its own tests.
+    updateMinIntervalMs: 0,
     hcaptcha: { enabled: false, sitekey: '', secret: '' },
     ...overrides,
   };

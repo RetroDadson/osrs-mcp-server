@@ -12,7 +12,12 @@ one character that login tracks - there is no cross-login access and no player s
 This server does not do gear recommendations, DPS calculations, or task-efficiency ranking - it only
 exposes accurate, well-labeled current state (items by name and slot, Slayer task, kill counts, Combat
 Achievement tiers, etc). Combining that with a goal (e.g. "best gear for X given items I own") is left to
-your own OSRS domain knowledge.`;
+your own OSRS domain knowledge.
+The plugin sends a snapshot hourly while the player is logged in (plus on login, on logout, when a Slayer
+task changes, when a quest or achievement diary task is completed, on a level-up, and whenever the player
+presses "Sync now" in the RuneLite panel), so snapshot data can be up to an hour old. Results carry
+last_synced - mention how old the data is when it matters, and suggest pressing "Sync now" if the player
+needs it fresher.`;
 
 /** One fresh McpServer per session, with `loginId` bound into every tool's closure at creation time. */
 export function createMcpServerForLogin(db: Kysely<Database>, loginId: string): McpServer {

@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import { createRawDb } from '../src/db/pool.js';
 import { migrateToLatest } from '../src/db/migrate.js';
 import * as dropLocationData from '../src/db/migrations/003_drop_location_data.js';
+import * as hourlySnapshotSync from '../src/db/migrations/005_hourly_snapshot_sync.js';
 import { startTestDb, stopTestDb, type TestDb } from './helpers/test-db.js';
 
 describe('baseline migration', () => {
@@ -25,7 +26,6 @@ describe('baseline migration', () => {
     expect(tableNames).toEqual([
       'aggregation_info',
       'clue_completions',
-      'deaths',
       'hiscore_activities',
       'item_metadata',
       'logins',
@@ -85,7 +85,6 @@ describe('baseline migration', () => {
   });
 
   it.each([
-    'stats',
     'skills',
     'inventory',
     'equipment',
@@ -175,15 +174,12 @@ describe('003_drop_location_data migration', () => {
     const loginColumns = await columnNames('logins');
     expect(loginColumns).not.toContain('coordinates');
     expect(loginColumns).not.toContain('coordinates_last_update');
-
-    const deathColumns = await columnNames('deaths');
-    expect(deathColumns).not.toContain('world_x');
-    expect(deathColumns).not.toContain('world_y');
-    expect(deathColumns).not.toContain('plane');
   });
 
   it('strips location data stored before the migration ran', async () => {
-    // Roll 003 back so the old columns exist again, store old-shaped data, then re-apply it.
+    // Roll 005 then 003 back so the old columns exist again, store old-shaped data, then re-apply
+    // 003. (005 later drops stats, interacting and deaths entirely, so it stays rolled back here.)
+    await hourlySnapshotSync.down(testDb.db as never);
     await dropLocationData.down(testDb.db as never);
 
     const { login_id: loginId } = await testDb.db
@@ -204,11 +200,10 @@ describe('003_drop_location_data migration', () => {
 
     await dropLocationData.up(testDb.db as never);
 
-    const login = await testDb.db
-      .selectFrom('logins')
-      .select(['stats', 'interacting'])
-      .where('login_id', '=', loginId)
-      .executeTakeFirstOrThrow();
+    const { rows } = await sql<{ stats: number[]; interacting: unknown }>`
+      SELECT stats, interacting FROM osrsmcp.logins WHERE login_id = ${loginId}
+    `.execute(testDb.db);
+    const login = rows[0]!;
     expect(login.stats).toEqual([10, 99, 40, 70, 100, 100]);
     expect(login.interacting).toEqual({ name: 'Gargoyle', scale: 30, ratio: 15 });
 
@@ -218,5 +213,62 @@ describe('003_drop_location_data migration', () => {
     expect(deaths.rows).toHaveLength(1);
     expect(deaths.rows[0]).not.toHaveProperty('world_x');
     expect(deaths.rows[0]?.killer).toBe('Gargoyle');
+  });
+});
+
+describe('005_hourly_snapshot_sync migration', () => {
+  let testDb: TestDb;
+
+  beforeAll(async () => {
+    testDb = await startTestDb();
+  }, 60_000);
+
+  afterAll(async () => {
+    await stopTestDb(testDb);
+  });
+
+  async function columnNames(): Promise<string[]> {
+    const rows = await sql<{ column_name: string }>`
+      SELECT column_name FROM information_schema.columns WHERE table_schema = 'osrsmcp' AND table_name = 'logins'
+    `.execute(testDb.db);
+    return rows.rows.map((r) => r.column_name);
+  }
+
+  async function tableNames(): Promise<string[]> {
+    const rows = await sql<{ table_name: string }>`
+      SELECT table_name FROM information_schema.tables WHERE table_schema = 'osrsmcp'
+    `.execute(testDb.db);
+    return rows.rows.map((r) => r.table_name);
+  }
+
+  async function triggerNames(): Promise<string[]> {
+    const rows = await sql<{ tgname: string }>`
+      SELECT tgname FROM pg_trigger WHERE tgrelid = 'osrsmcp.logins'::regclass AND NOT tgisinternal
+    `.execute(testDb.db);
+    return rows.rows.map((r) => r.tgname);
+  }
+
+  it('drops the real-time columns, their triggers and the deaths table, and adds last_synced_at', async () => {
+    const columns = await columnNames();
+    for (const dropped of ['stats', 'stats_last_update', 'interacting', 'interacting_last_update']) {
+      expect(columns).not.toContain(dropped);
+    }
+    expect(columns).toContain('last_synced_at');
+    expect(await triggerNames()).not.toEqual(expect.arrayContaining(['set_stats_timestamp']));
+    expect(await triggerNames()).not.toEqual(expect.arrayContaining(['set_interacting_timestamp']));
+    expect(await tableNames()).not.toContain('deaths');
+  });
+
+  it('round-trips down and up cleanly', async () => {
+    await hourlySnapshotSync.down(testDb.db as never);
+    expect(await columnNames()).toEqual(expect.arrayContaining(['stats', 'interacting']));
+    expect(await columnNames()).not.toContain('last_synced_at');
+    expect(await triggerNames()).toEqual(expect.arrayContaining(['set_stats_timestamp', 'set_interacting_timestamp']));
+    expect(await tableNames()).toContain('deaths');
+
+    await hourlySnapshotSync.up(testDb.db as never);
+    expect(await columnNames()).not.toContain('stats');
+    expect(await columnNames()).toContain('last_synced_at');
+    expect(await tableNames()).not.toContain('deaths');
   });
 });

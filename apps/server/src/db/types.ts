@@ -1,5 +1,5 @@
 import type { ColumnType, Generated } from 'kysely';
-import type { AccountType, FarmingPatch, Interacting, SlayerTask } from '@osrs-mcp/shared';
+import type { AccountType, FarmingPatch, SlayerTask } from '@osrs-mcp/shared';
 
 /** A column with a DB-side default; optional on insert, always present on select. */
 type WithDefault<T> = ColumnType<T, T | undefined, T>;
@@ -10,8 +10,8 @@ export interface LoginsTable {
   token_hash: string;
   version: WithDefault<number>;
 
-  stats_last_update: Date | null;
-  stats: number[] | null;
+  /** Stamped on every accepted `/api/update` - how fresh the snapshot is, unlike the per-column `*_last_update`s. */
+  last_synced_at: Date | null;
 
   skills_last_update: Date | null;
   skills: number[] | null;
@@ -40,9 +40,6 @@ export interface LoginsTable {
 
   seed_vault_last_update: Date | null;
   seed_vault: number[] | null;
-
-  interacting_last_update: Date | null;
-  interacting: Interacting | null;
 
   diary_vars_last_update: Date | null;
   diary_vars: number[] | null;
@@ -107,13 +104,6 @@ export interface ClueCompletionsTable {
   completed_at: WithDefault<Date>;
 }
 
-export interface DeathsTable {
-  id: Generated<string>;
-  login_id: string;
-  died_at: WithDefault<Date>;
-  killer: string | null;
-}
-
 export interface ItemMetadataTable {
   item_id: number;
   name: string;
@@ -133,6 +123,5 @@ export interface Database {
   slayer_task_history: SlayerTaskHistoryTable;
   hiscore_activities: HiscoreActivitiesTable;
   clue_completions: ClueCompletionsTable;
-  deaths: DeathsTable;
   item_metadata: ItemMetadataTable;
 }

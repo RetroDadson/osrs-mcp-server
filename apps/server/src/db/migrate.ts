@@ -4,6 +4,7 @@ import * as baseline from './migrations/001_baseline.js';
 import * as accountTypeSource from './migrations/002_account_type_source.js';
 import * as dropLocationData from './migrations/003_drop_location_data.js';
 import * as addQuiver from './migrations/004_add_quiver.js';
+import * as hourlySnapshotSync from './migrations/005_hourly_snapshot_sync.js';
 
 const provider: MigrationProvider = {
   async getMigrations() {
@@ -12,6 +13,7 @@ const provider: MigrationProvider = {
       '002_account_type_source': accountTypeSource,
       '003_drop_location_data': dropLocationData,
       '004_add_quiver': addQuiver,
+      '005_hourly_snapshot_sync': hourlySnapshotSync,
     };
   },
 };

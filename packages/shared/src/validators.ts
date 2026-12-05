@@ -55,8 +55,6 @@ export function validateSnapshotPropLength(
  * original Rust server's per-field validation calls.
  */
 export const SNAPSHOT_PROP_LIMITS = {
-  // [hp, hp max, prayer, prayer max, run energy, run energy max] - no world number.
-  stats: { min: 6, max: 6, format: 'flat' },
   skills: { min: 23, max: 24, format: 'flat' },
   quests: { min: 0, max: 250, format: 'flat' },
   inventory: { min: 56, max: 56, format: 'item_pairs' },
@@ -76,4 +74,3 @@ export const SNAPSHOT_PROP_LIMITS = {
 } as const satisfies Record<string, { min: number; max: number; format: ArrayFormat }>;
 
 export const SLAYER_TASK_FIELD_LIMITS = { task: 100, master: 50 } as const;
-export const DEATH_KILLER_MAX_LENGTH = 100;

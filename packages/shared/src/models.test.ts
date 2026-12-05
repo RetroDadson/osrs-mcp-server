@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ClueCompletionSchema,
   CreateLoginRequestSchema,
-  DeathEventSchema,
   FarmingPatchSchema,
+  LoginSnapshotSchema,
   LoginUpdateSchema,
-  InteractingSchema,
-  SlayerTaskCompletionSchema,
+  MAX_EVENTS_PER_SYNC,
   SlayerTaskSchema,
+  SyncEventSchema,
 } from './models.js';
 
 describe('LoginUpdateSchema', () => {
@@ -19,7 +18,7 @@ describe('LoginUpdateSchema', () => {
   it('accepts a full snapshot payload', () => {
     const result = LoginUpdateSchema.safeParse({
       name: 'Zezima',
-      stats: [1, 2, 3, 4, 5, 6],
+      skills: new Array(24).fill(0),
       combat_achievements: [1, 2, 3, 4, 5, 6],
       slayer_task: {
         task: 'Gargoyles',
@@ -40,7 +39,46 @@ describe('LoginUpdateSchema', () => {
   });
 
   it('requires name', () => {
-    expect(LoginUpdateSchema.safeParse({ stats: [1] }).success).toBe(false);
+    expect(LoginUpdateSchema.safeParse({ skills: [1] }).success).toBe(false);
+  });
+
+  it('strips real-time fields an older plugin build may still send, rather than rejecting', () => {
+    const result = LoginUpdateSchema.safeParse({
+      name: 'Zezima',
+      stats: [1, 2, 3, 4, 5, 6],
+      interacting: { name: 'Gargoyle', scale: 30, ratio: 15 },
+    });
+    expect(result.success).toBe(true);
+    expect(result.data).not.toHaveProperty('stats');
+    expect(result.data).not.toHaveProperty('interacting');
+  });
+
+  it('accepts a batch of events', () => {
+    const result = LoginUpdateSchema.safeParse({
+      name: 'Zezima',
+      events: [
+        { type: 'clue_completed', occurred_at: '2026-12-02T10:00:00.000Z', tier: 'hard' },
+        { type: 'slayer_task_completed', task: 'Gargoyles', amount_completed: 10, outcome: 'completed' },
+      ],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it(`rejects more than ${MAX_EVENTS_PER_SYNC} events`, () => {
+    const events = new Array(MAX_EVENTS_PER_SYNC + 1).fill({ type: 'clue_completed', tier: 'easy' });
+    expect(LoginUpdateSchema.safeParse({ name: 'Zezima', events }).success).toBe(false);
+  });
+});
+
+describe('LoginSnapshotSchema', () => {
+  it('carries last_synced but not the write-only events', () => {
+    const result = LoginSnapshotSchema.parse({
+      name: 'Zezima',
+      last_synced: '2026-12-02T10:00:00.000Z',
+      events: [{ type: 'clue_completed', tier: 'easy' }],
+    });
+    expect(result.last_synced).toBe('2026-12-02T10:00:00.000Z');
+    expect(result).not.toHaveProperty('events');
   });
 });
 
@@ -69,74 +107,34 @@ describe('SlayerTaskSchema', () => {
   });
 });
 
-describe('InteractingSchema', () => {
-  it('accepts a full interacting snapshot', () => {
-    const result = InteractingSchema.safeParse({
-      name: 'Gargoyle',
-      scale: 100,
-      ratio: 1,
-    });
-    expect(result.success).toBe(true);
-  });
-
-  it('rejects an interaction target location', () => {
-    const result = InteractingSchema.safeParse({
-      name: 'Gargoyle',
-      scale: 100,
-      ratio: 1,
-      location: { x: 100, y: 200, plane: 0 },
-    });
-    expect(result.success).toBe(false);
-  });
-});
-
-describe('SlayerTaskCompletionSchema', () => {
-  it('rejects unknown fields', () => {
-    const result = SlayerTaskCompletionSchema.safeParse({
-      name: 'Zezima',
-      task: 'Gargoyles',
-      amount_completed: 10,
-      outcome: 'completed',
-      extra: 1,
-    });
-    expect(result.success).toBe(false);
-  });
-
-  it('accepts a valid completion without master', () => {
-    const result = SlayerTaskCompletionSchema.safeParse({
-      name: 'Zezima',
+describe('SyncEventSchema', () => {
+  it('accepts a slayer completion without master or occurred_at', () => {
+    const result = SyncEventSchema.safeParse({
+      type: 'slayer_task_completed',
       task: 'Gargoyles',
       amount_completed: 10,
       outcome: 'completed',
     });
     expect(result.success).toBe(true);
   });
-});
 
-describe('ClueCompletionSchema', () => {
-  it('rejects an invalid tier', () => {
-    expect(ClueCompletionSchema.safeParse({ name: 'Zezima', tier: 'legendary' }).success).toBe(false);
-  });
-});
-
-describe('DeathEventSchema', () => {
-  it('accepts a death with all optional fields absent', () => {
-    expect(DeathEventSchema.safeParse({ name: 'Zezima' }).success).toBe(true);
-  });
-
-  it('accepts a death with a killer', () => {
-    expect(DeathEventSchema.safeParse({ name: 'Zezima', killer: 'Gargoyle' }).success).toBe(true);
-  });
-
-  it('rejects a death location', () => {
-    const result = DeathEventSchema.safeParse({
-      name: 'Zezima',
-      world_x: 3200,
-      world_y: 3200,
-      plane: 0,
-      killer: 'Gargoyle',
-    });
+  it('rejects unknown fields on an event (e.g. a death killer or location)', () => {
+    const result = SyncEventSchema.safeParse({ type: 'clue_completed', tier: 'hard', world_x: 3200 });
     expect(result.success).toBe(false);
+  });
+
+  it('rejects an unknown event type, including deaths', () => {
+    expect(SyncEventSchema.safeParse({ type: 'death', killer: 'Gargoyle' }).success).toBe(false);
+  });
+
+  it('rejects an invalid clue tier', () => {
+    expect(SyncEventSchema.safeParse({ type: 'clue_completed', tier: 'legendary' }).success).toBe(false);
+  });
+
+  it('rejects an occurred_at that is not an ISO datetime', () => {
+    expect(SyncEventSchema.safeParse({ type: 'clue_completed', tier: 'easy', occurred_at: 'yesterday' }).success).toBe(
+      false,
+    );
   });
 });
 

@@ -30,7 +30,8 @@ describe('getLoginData', () => {
     const snapshot = await getLoginData(testDb.db, loginId, EPOCH);
 
     expect(snapshot).toBeDefined();
-    expect(snapshot?.stats).toBeUndefined();
+    expect(snapshot?.skills).toBeUndefined();
+    expect(snapshot?.last_synced).toBeUndefined();
     expect(snapshot?.shared_bank).toBeUndefined();
     expect(snapshot?.deposited).toBeUndefined();
   });
@@ -44,12 +45,12 @@ describe('getLoginData', () => {
 
     await testDb.db
       .updateTable('logins')
-      .set({ stats: [1, 2, 3, 4, 5, 6], quests: Buffer.from([0, 1, 2, 255]) })
+      .set({ skills: [1, 2, 3], quests: Buffer.from([0, 1, 2, 255]) })
       .where('login_id', '=', loginId)
       .execute();
 
     const snapshot = await getLoginData(testDb.db, loginId, EPOCH);
-    expect(snapshot?.stats).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(snapshot?.skills).toEqual([1, 2, 3]);
     expect(snapshot?.quests).toEqual([0, 1, 2, 255]);
   });
 

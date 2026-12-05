@@ -11,7 +11,7 @@ type Status = 'loading' | 'synced' | 'never-synced' | 'error';
 export function SyncStatusPanel(): React.JSX.Element {
   const { token } = useLogin();
   const [status, setStatus] = useState<Status>('loading');
-  const [lastUpdated, setLastUpdated] = useState<string | undefined>(undefined);
+  const [lastSynced, setLastSynced] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -19,8 +19,8 @@ export function SyncStatusPanel(): React.JSX.Element {
       getSyncStatus(token!)
         .then((result) => {
           if (cancelled) return;
-          setLastUpdated(result.lastUpdated);
-          setStatus(result.lastUpdated ? 'synced' : 'never-synced');
+          setLastSynced(result.lastSynced);
+          setStatus(result.lastSynced ? 'synced' : 'never-synced');
         })
         .catch(() => {
           if (!cancelled) setStatus('error');
@@ -40,14 +40,21 @@ export function SyncStatusPanel(): React.JSX.Element {
       <h3>Connection status</h3>
       {status === 'loading' && <p>Checking connection...</p>}
       {status === 'synced' && (
-        <p>
-          Last synced <strong>{new Date(lastUpdated!).toLocaleString()}</strong>.
-        </p>
+        <>
+          <p>
+            Last synced <strong>{new Date(lastSynced!).toLocaleString()}</strong>.
+          </p>
+          <p>
+            The plugin syncs hourly while you&apos;re logged in, plus when you log out, your Slayer task changes,
+            you level up, or you complete a quest or diary task. For fresher data, press <strong>Sync now</strong>{' '}
+            in the OSRS MCP panel in RuneLite.
+          </p>
+        </>
       )}
       {status === 'never-synced' && (
         <p>
-          No data yet. Install the plugin, paste in your token, and log into your character in RuneLite - this will
-          update automatically once it connects.
+          No data yet. Install the plugin, paste in your token, and log into your character in RuneLite - the first
+          sync happens about a minute after you log in, and this will update automatically.
         </p>
       )}
       {status === 'error' && (

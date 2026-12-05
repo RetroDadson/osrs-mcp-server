@@ -1,4 +1,4 @@
-import type { FarmingPatch, Interacting, SlayerTask } from '@osrs-mcp/shared';
+import type { FarmingPatch, SlayerTask } from '@osrs-mcp/shared';
 
 /**
  * Internal batcher representation of a partial login update - camelCase, decoupled from the
@@ -7,7 +7,6 @@ import type { FarmingPatch, Interacting, SlayerTask } from '@osrs-mcp/shared';
  */
 export interface PendingUpdate {
   loginId: string;
-  stats: number[] | undefined;
   skills: number[] | undefined;
   quests: number[] | undefined;
   inventory: number[] | undefined;
@@ -16,7 +15,6 @@ export interface PendingUpdate {
   sharedBank: number[] | undefined;
   runePouch: number[] | undefined;
   quiver: number[] | undefined;
-  interacting: Interacting | undefined;
   seedVault: number[] | undefined;
   deposited: number[] | undefined;
   diaryVars: number[] | undefined;
@@ -28,9 +26,8 @@ export interface PendingUpdate {
   lastUpdated: string | undefined;
 }
 
-/** The 17 snapshot columns written by the bulk UPDATE (`login_id` is separate). */
+/** The 15 snapshot columns written by the bulk UPDATE (`login_id` is separate). */
 export const BATCHED_COLUMNS = [
-  'stats',
   'skills',
   'quests',
   'inventory',
@@ -39,7 +36,6 @@ export const BATCHED_COLUMNS = [
   'shared_bank',
   'rune_pouch',
   'quiver',
-  'interacting',
   'seed_vault',
   'diary_vars',
   'collection_log',

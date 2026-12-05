@@ -1,7 +1,14 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { ClueTotalsArgsSchema, HistoryArgsSchema, ItemsArgsSchema, KillCountArgsSchema, SKILL_NAMES } from '@osrs-mcp/shared';
-import { getClueCompletions, getDeaths, getHiscoreActivities, getSlayerTaskHistory } from '../db/events.js';
+import {
+  ClueTotalsArgsSchema,
+  HistoryArgsSchema,
+  ItemsArgsSchema,
+  KillCountArgsSchema,
+  SKILL_NAMES,
+  type LoginSnapshot,
+} from '@osrs-mcp/shared';
+import { getClueCompletions, getHiscoreActivities, getSlayerTaskHistory } from '../db/events.js';
 import type { ToolContext } from './context.js';
 import { EQUIPMENT_SLOT_NAMES, fetchLoginSnapshot, resolveFlatItems } from './resolve.js';
 
@@ -12,22 +19,30 @@ function jsonResult(data: unknown): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
 }
 
+/**
+ * Snapshot-backed tools wrap their data with `last_synced` - the plugin syncs hourly (or when the
+ * player presses "Sync now"), so the caller needs to know how old the answer is.
+ */
+function snapshotResult(snapshot: LoginSnapshot, data: unknown): CallToolResult {
+  return jsonResult({ last_synced: snapshot.last_synced ?? null, data });
+}
+
+const AS_OF_LAST_SYNC = 'As of the last plugin sync (see last_synced in the result).';
+
 export function registerAllTools(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
     'get_status',
     {
       description:
-        'Current snapshot of what this login is doing right now: stats (hitpoints, prayer and run energy as [current, max] pairs), current interaction target (name and health), account type, and active Slayer task. The player\'s location and world are deliberately not tracked. account_type is one of regular, ironman, hardcore_ironman, ultimate, group_ironman, hardcore_group_ironman, or unranked_group_ironman - every non-regular mode is an ironman (no Grand Exchange or trading outside the group), and group modes share items with teammates via group storage (shared_bank).',
+        'Overview of this login as of the last plugin sync: account type, active Slayer task, and last_synced (when the plugin last sent data - it syncs hourly while the player is logged in, or on demand when they press "Sync now"). Real-time state (current hitpoints/prayer, what the player is fighting, location, world) is deliberately not tracked. account_type is one of regular, ironman, hardcore_ironman, ultimate, group_ironman, hardcore_group_ironman, or unranked_group_ironman - every non-regular mode is an ironman (no Grand Exchange or trading outside the group), and group modes share items with teammates via group storage (shared_bank).',
     },
     async () => {
       const snapshot = await fetchLoginSnapshot(ctx);
       return jsonResult({
         name: snapshot.name,
         account_type: snapshot.account_type ?? null,
-        stats: snapshot.stats ?? null,
-        interacting: snapshot.interacting ?? null,
         slayer_task: snapshot.slayer_task ?? null,
-        last_updated: snapshot.last_updated ?? null,
+        last_synced: snapshot.last_synced ?? null,
       });
     },
   );
@@ -36,7 +51,7 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
     'get_items',
     {
       description:
-        "Resolves items in a given container (inventory, bank, equipment, seed_vault, shared_bank, or quiver) to item names, quantities, and alch values. Equipment entries are labeled with their slot name. quiver is the ammo stack held in Dizana's quiver (empty if none).",
+        "Resolves items in a given container (inventory, bank, equipment, seed_vault, shared_bank, or quiver) to item names, quantities, and alch values. Equipment entries are labeled with their slot name. quiver is the ammo stack held in Dizana's quiver (empty if none). " + AS_OF_LAST_SYNC,
       inputSchema: ItemsArgsSchema.shape,
     },
     async ({ container }) => {
@@ -44,14 +59,14 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
       const flat = snapshot[container];
 
       const slotNames = container === 'equipment' ? EQUIPMENT_SLOT_NAMES : undefined;
-      return jsonResult(await resolveFlatItems(ctx, flat, slotNames));
+      return snapshotResult(snapshot, await resolveFlatItems(ctx, flat, slotNames));
     },
   );
 
   server.registerTool(
     'get_skills',
     {
-      description: 'Current skill levels/XP, keyed by skill name.',
+      description: `Skill XP, keyed by skill name. ${AS_OF_LAST_SYNC}`,
     },
     async () => {
       const snapshot = await fetchLoginSnapshot(ctx);
@@ -61,24 +76,31 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
         const value = xp[index];
         if (value !== undefined) result[skillName] = value;
       });
-      return jsonResult(result);
+      return snapshotResult(snapshot, result);
     },
   );
 
   server.registerTool(
     'get_quests',
     {
-      description: 'Raw quest-state byte array. Not decoded into quest names/stages.',
+      description: `Raw quest-state byte array. Not decoded into quest names/stages. ${AS_OF_LAST_SYNC}`,
     },
-    async () => jsonResult((await fetchLoginSnapshot(ctx)).quests ?? null),
+    async () => {
+      const snapshot = await fetchLoginSnapshot(ctx);
+      return snapshotResult(snapshot, snapshot.quests ?? null);
+    },
   );
 
   server.registerTool(
     'get_slayer_task',
     {
-      description: 'Current Slayer task snapshot (task name, master, progress, points, streaks), or null if none active.',
+      description:
+        'Slayer task (task name, master, progress, points, streaks), or null if none active. A new or finished task syncs immediately; kill progress is as of the last plugin sync (see last_synced in the result).',
     },
-    async () => jsonResult((await fetchLoginSnapshot(ctx)).slayer_task ?? null),
+    async () => {
+      const snapshot = await fetchLoginSnapshot(ctx);
+      return snapshotResult(snapshot, snapshot.slayer_task ?? null);
+    },
   );
 
   server.registerTool(
@@ -116,9 +138,12 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
     'get_combat_achievements',
     {
-      description: 'Combat Achievement tier-completion counts: [easy, medium, hard, elite, master, grandmaster].',
+      description: `Combat Achievement tier-completion counts: [easy, medium, hard, elite, master, grandmaster]. ${AS_OF_LAST_SYNC}`,
     },
-    async () => jsonResult((await fetchLoginSnapshot(ctx)).combat_achievements ?? null),
+    async () => {
+      const snapshot = await fetchLoginSnapshot(ctx);
+      return snapshotResult(snapshot, snapshot.combat_achievements ?? null);
+    },
   );
 
   server.registerTool(
@@ -154,45 +179,38 @@ export function registerAllTools(server: McpServer, ctx: ToolContext): void {
   );
 
   server.registerTool(
-    'get_deaths',
-    {
-      description:
-        'Death log (time and likely killer), most recent first. Best-effort only (no authoritative external source) - only captures deaths observed while the plugin was connected. Death locations are deliberately not tracked.',
-      inputSchema: HistoryArgsSchema.shape,
-    },
-    async ({ limit }) => {
-      const deaths = await getDeaths(ctx.db, ctx.loginId, limit ?? DEFAULT_HISTORY_LIMIT);
-      return jsonResult(deaths);
-    },
-  );
-
-  server.registerTool(
     'get_farming_patches',
     {
       description:
-        "Tracked farming patch states. Only distinguishes empty vs. occupied (raw_value) - growth stage isn't decoded since it depends on crop type, which isn't tracked.",
+        `Tracked farming patch states. Only distinguishes empty vs. occupied (raw_value) - growth stage isn't decoded since it depends on crop type, which isn't tracked. ${AS_OF_LAST_SYNC}`,
     },
-    async () => jsonResult((await fetchLoginSnapshot(ctx)).farming_patches ?? null),
+    async () => {
+      const snapshot = await fetchLoginSnapshot(ctx);
+      return snapshotResult(snapshot, snapshot.farming_patches ?? null);
+    },
   );
 
   server.registerTool(
     'get_collection_log',
     {
-      description: 'Collection log entries, resolved to item names.',
+      description: `Collection log entries, resolved to item names. ${AS_OF_LAST_SYNC}`,
     },
     async () => {
       const snapshot = await fetchLoginSnapshot(ctx);
       const itemIds = snapshot.collection_log_v2 ?? [];
       const asPairs = itemIds.flatMap((id) => [id, 1]);
-      return jsonResult(await resolveFlatItems(ctx, asPairs));
+      return snapshotResult(snapshot, await resolveFlatItems(ctx, asPairs));
     },
   );
 
   server.registerTool(
     'get_achievement_diary_progress',
     {
-      description: 'Raw achievement diary progress values. Not decoded into diary names/tiers.',
+      description: `Raw achievement diary progress values. Not decoded into diary names/tiers. ${AS_OF_LAST_SYNC}`,
     },
-    async () => jsonResult((await fetchLoginSnapshot(ctx)).diary_vars ?? null),
+    async () => {
+      const snapshot = await fetchLoginSnapshot(ctx);
+      return snapshotResult(snapshot, snapshot.diary_vars ?? null);
+    },
   );
 }
