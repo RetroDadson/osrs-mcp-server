@@ -60,8 +60,8 @@ export async function renameLogin(token: string, newName: string): Promise<void>
 }
 
 export interface SyncStatus {
-  /** ISO timestamp of the most recent field update, or undefined if the plugin has never submitted data. */
-  lastUpdated: string | undefined;
+  /** ISO timestamp of the plugin's most recent sync, or undefined if it has never submitted data. */
+  lastSynced: string | undefined;
 }
 
 export async function getSyncStatus(token: string): Promise<SyncStatus> {
@@ -69,6 +69,8 @@ export async function getSyncStatus(token: string): Promise<SyncStatus> {
   if (!res.ok) {
     throw new ApiError(res.status, 'Failed to fetch sync status');
   }
-  const body = (await res.json()) as { last_updated?: string };
-  return { lastUpdated: body.last_updated };
+  // `last_synced` moves on every sync; `last_updated` (newest field change) is only a fallback for
+  // logins that haven't synced since the server started recording `last_synced`.
+  const body = (await res.json()) as { last_synced?: string; last_updated?: string };
+  return { lastSynced: body.last_synced ?? body.last_updated };
 }

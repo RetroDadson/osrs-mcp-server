@@ -1,13 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   getClueCompletions,
-  getDeaths,
   getHiscoreActivities,
   getItemMetadataBatch,
   getSlayerTaskHistory,
   recordClueCompletion,
-  recordDeath,
   recordSlayerTaskCompletion,
+  recordSyncEvents,
   reportAccountType,
   updateAccountType,
   upsertHiscoreActivity,
@@ -39,12 +38,14 @@ describe('events', () => {
       master: 'Duradel',
       amountCompleted: 130,
       outcome: 'completed',
+      completedAt: new Date('2026-12-01T10:00:00.000Z'),
     });
     await recordSlayerTaskCompletion(testDb.db, loginId, {
       task: 'Cows',
       master: null,
       amountCompleted: 5,
       outcome: 'skipped',
+      completedAt: new Date('2026-12-01T11:00:00.000Z'),
     });
 
     const history = await getSlayerTaskHistory(testDb.db, loginId, 20);
@@ -59,8 +60,8 @@ describe('events', () => {
   });
 
   it('records clue completions and filters by tier', async () => {
-    await recordClueCompletion(testDb.db, loginId, 'easy');
-    await recordClueCompletion(testDb.db, loginId, 'master');
+    await recordClueCompletion(testDb.db, loginId, 'easy', new Date());
+    await recordClueCompletion(testDb.db, loginId, 'master', new Date());
 
     const all = await getClueCompletions(testDb.db, loginId, undefined, 20);
     expect(all.length).toBeGreaterThanOrEqual(2);
@@ -69,17 +70,53 @@ describe('events', () => {
     expect(masterOnly.every((c) => c.tier === 'master')).toBe(true);
   });
 
-  it('records deaths with an optional killer and no location', async () => {
-    await recordDeath(testDb.db, loginId, { killer: 'Gargoyle' });
-    await recordDeath(testDb.db, loginId, { killer: null });
+  it('records the events from a sync at the time they happened in-game, not when they arrived', async () => {
+    const syncLogin = await testDb.db
+      .insertInto('logins')
+      .values({ login_name: 'syncevents', token_hash: 'h-sync' })
+      .returning('login_id')
+      .executeTakeFirstOrThrow();
+    const now = new Date('2026-12-02T12:00:00.000Z');
 
-    const deaths = await getDeaths(testDb.db, loginId, 20);
-    expect(deaths).toHaveLength(2);
-    expect(deaths.some((d) => d.killer === 'Gargoyle')).toBe(true);
-    expect(deaths.some((d) => d.killer === null)).toBe(true);
-    for (const death of deaths) {
-      expect(Object.keys(death).sort()).toEqual(['diedAt', 'killer']);
-    }
+    await recordSyncEvents(
+      testDb.db,
+      syncLogin.login_id,
+      [
+        { type: 'clue_completed', tier: 'hard', occurred_at: '2026-12-02T11:05:00.000Z' },
+        {
+          type: 'slayer_task_completed',
+          task: 'Gargoyles',
+          master: 'Duradel',
+          amount_completed: 130,
+          outcome: 'completed',
+          occurred_at: '2026-12-02T11:30:00.000Z',
+        },
+        { type: 'clue_completed', tier: 'easy' },
+      ],
+      now,
+    );
+
+    const clues = await getClueCompletions(testDb.db, syncLogin.login_id, undefined, 20);
+    expect(clues).toEqual([
+      { tier: 'easy', completedAt: now },
+      { tier: 'hard', completedAt: new Date('2026-12-02T11:05:00.000Z') },
+    ]);
+    const slayer = await getSlayerTaskHistory(testDb.db, syncLogin.login_id, 20);
+    expect(slayer).toEqual([
+      {
+        task: 'Gargoyles',
+        master: 'Duradel',
+        amountCompleted: 130,
+        outcome: 'completed',
+        completedAt: new Date('2026-12-02T11:30:00.000Z'),
+      },
+    ]);
+  });
+
+  it('writes nothing when a sync carries no events', async () => {
+    const before = await getClueCompletions(testDb.db, loginId, undefined, 100);
+    await recordSyncEvents(testDb.db, loginId, []);
+    expect(await getClueCompletions(testDb.db, loginId, undefined, 100)).toHaveLength(before.length);
   });
 
   it('upserts hiscore activities without duplicating (overwrite-not-insert on conflict)', async () => {

@@ -4,7 +4,6 @@ import type { PendingUpdate } from '../batcher/index.js';
 export function toPendingUpdate(loginId: string, update: LoginUpdate): PendingUpdate {
   return {
     loginId,
-    stats: update.stats,
     skills: update.skills,
     quests: update.quests,
     inventory: update.inventory,
@@ -13,7 +12,6 @@ export function toPendingUpdate(loginId: string, update: LoginUpdate): PendingUp
     sharedBank: update.shared_bank,
     runePouch: update.rune_pouch,
     quiver: update.quiver,
-    interacting: update.interacting,
     seedVault: update.seed_vault,
     deposited: update.deposited,
     diaryVars: update.diary_vars,

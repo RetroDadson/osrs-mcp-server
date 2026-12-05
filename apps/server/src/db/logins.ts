@@ -44,3 +44,8 @@ export async function listAllLogins(db: Kysely<Database>): Promise<LoginRef[]> {
   const rows = await db.selectFrom('logins').select(['login_id', 'login_name']).execute();
   return rows.map((r) => ({ loginId: r.login_id, loginName: r.login_name }));
 }
+
+/** Records that the plugin just synced, whether or not any value in the snapshot changed. */
+export async function markSynced(db: Kysely<Database>, loginId: string, at: Date = new Date()): Promise<void> {
+  await db.updateTable('logins').set({ last_synced_at: at }).where('login_id', '=', loginId).execute();
+}

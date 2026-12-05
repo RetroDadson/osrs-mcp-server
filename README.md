@@ -10,13 +10,13 @@ Tracks:
 
 * Inventory, equipment, bank, rune pouch, quiver, seed vault, and shared bank
 * Skill XP (current + historical, aggregated daily/monthly/yearly)
-* Current interaction target (name and health)
 * Quest state, Achievement Diaries, Collection Log
 * Slayer tasks (current + history), Combat Achievements
 * Farming patches
 * Clue scroll completions (timestamped) and totals (from the OSRS Hiscores, authoritative)
 * Boss/activity kill counts (from the OSRS Hiscores)
-* Deaths (time + likely killer, best-effort)
+
+The plugin sends an **hourly snapshot** while you're logged in, not a live stream. It also syncs about a minute after you log in, when you log out, when your Slayer task changes, when you level up, and when you complete a quest or achievement diary task, and you can press **Sync now** in its RuneLite side panel whenever you want fresher data. Clue and Slayer completions are queued with the time they happened and sent with the next sync. Every MCP snapshot result carries `last_synced`, so the assistant can tell you how old the data is. Real-time state (current hitpoints/prayer, what you're fighting, deaths, location, world) is deliberately not tracked.
 
 ## Architecture
 

@@ -3,6 +3,8 @@ export interface AppConfig {
   logLevel: 'info' | 'warn' | 'error' | 'debug';
   databaseUrl: string;
   authSecret: string;
+  /** Minimum gap between accepted `/api/update` calls per login (abuse guard, not sync policy). 0 disables it. */
+  updateMinIntervalMs: number;
   hcaptcha: {
     enabled: boolean;
     sitekey: string;
@@ -48,6 +50,7 @@ export function loadConfig(): AppConfig {
     logLevel: (env('LOG_LEVEL') as AppConfig['logLevel']) ?? 'info',
     databaseUrl: resolveDatabaseUrl(),
     authSecret: requireEnv('AUTH_SECRET'),
+    updateMinIntervalMs: Number(env('UPDATE_MIN_INTERVAL_MS') ?? '1000'),
     hcaptcha: {
       enabled: (env('HCAPTCHA_ENABLED') ?? 'false').toLowerCase() === 'true',
       sitekey: env('HCAPTCHA_SITEKEY') ?? '',

@@ -23,13 +23,14 @@ describe('SyncStatusPanel', () => {
   });
 
   it('shows the last-synced time once data has been received', async () => {
-    vi.mocked(api.getSyncStatus).mockResolvedValue({ lastUpdated: '2026-01-01T12:00:00.000Z' });
+    vi.mocked(api.getSyncStatus).mockResolvedValue({ lastSynced: '2026-01-01T12:00:00.000Z' });
     renderPanel();
     expect(await screen.findByText(/Last synced/)).toBeInTheDocument();
+    expect(screen.getByText(/syncs hourly/)).toBeInTheDocument();
   });
 
   it('shows a never-synced message when no data has ever been received', async () => {
-    vi.mocked(api.getSyncStatus).mockResolvedValue({ lastUpdated: undefined });
+    vi.mocked(api.getSyncStatus).mockResolvedValue({ lastSynced: undefined });
     renderPanel();
     expect(await screen.findByText(/No data yet/)).toBeInTheDocument();
   });
@@ -41,7 +42,7 @@ describe('SyncStatusPanel', () => {
   });
 
   it('ignores a response that resolves after the component has unmounted', async () => {
-    let resolveStatus!: (value: { lastUpdated: string | undefined }) => void;
+    let resolveStatus!: (value: { lastSynced: string | undefined }) => void;
     vi.mocked(api.getSyncStatus).mockReturnValue(
       new Promise((resolve) => {
         resolveStatus = resolve;
@@ -50,7 +51,7 @@ describe('SyncStatusPanel', () => {
 
     const { unmount } = renderPanel();
     unmount();
-    resolveStatus({ lastUpdated: undefined });
+    resolveStatus({ lastSynced: undefined });
 
     // Flush the microtask queue so the (now-guarded) .then() callback actually runs - if the
     // cancelled check were missing, this would surface as a React unmounted-state-update warning.

@@ -44,7 +44,6 @@ export function mergeDeposited(older: number[] | undefined, newer: number[] | un
 export function mergeLoginUpdate(older: PendingUpdate, newer: PendingUpdate): PendingUpdate {
   return {
     loginId: newer.loginId,
-    stats: newer.stats ?? older.stats,
     skills: newer.skills ?? older.skills,
     quests: newer.quests ?? older.quests,
     inventory: newer.inventory ?? older.inventory,
@@ -53,7 +52,6 @@ export function mergeLoginUpdate(older: PendingUpdate, newer: PendingUpdate): Pe
     sharedBank: newer.sharedBank ?? older.sharedBank,
     runePouch: newer.runePouch ?? older.runePouch,
     quiver: newer.quiver ?? older.quiver,
-    interacting: newer.interacting ?? older.interacting,
     seedVault: newer.seedVault ?? older.seedVault,
     deposited: mergeDeposited(older.deposited, newer.deposited),
     diaryVars: newer.diaryVars ?? older.diaryVars,

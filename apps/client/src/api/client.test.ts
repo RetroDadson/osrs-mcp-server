@@ -66,12 +66,15 @@ describe('api client', () => {
     await expect(renameLogin('t', 'newname')).resolves.toBeUndefined();
   });
 
-  it('getSyncStatus returns the last_updated field, undefined when never synced', async () => {
+  it('getSyncStatus prefers last_synced, falls back to last_updated, and is undefined when never synced', async () => {
+    mockFetchOnce(200, { name: 'g', last_synced: '2026-01-02T12:00:00.000Z', last_updated: '2026-01-01T12:00:00.000Z' });
+    expect(await getSyncStatus('t')).toEqual({ lastSynced: '2026-01-02T12:00:00.000Z' });
+
     mockFetchOnce(200, { name: 'g', last_updated: '2026-01-01T12:00:00.000Z' });
-    expect(await getSyncStatus('t')).toEqual({ lastUpdated: '2026-01-01T12:00:00.000Z' });
+    expect(await getSyncStatus('t')).toEqual({ lastSynced: '2026-01-01T12:00:00.000Z' });
 
     mockFetchOnce(200, { name: 'g' });
-    expect(await getSyncStatus('t')).toEqual({ lastUpdated: undefined });
+    expect(await getSyncStatus('t')).toEqual({ lastSynced: undefined });
   });
 
   it('getSyncStatus throws ApiError on failure', async () => {

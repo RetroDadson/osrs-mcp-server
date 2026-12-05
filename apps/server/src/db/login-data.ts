@@ -1,5 +1,5 @@
 import { sql, type Kysely } from 'kysely';
-import type { AccountType, FarmingPatch, LoginSnapshot, Interacting, SlayerTask } from '@osrs-mcp/shared';
+import type { AccountType, FarmingPatch, LoginSnapshot, SlayerTask } from '@osrs-mcp/shared';
 import type { Database } from './types.js';
 
 /**
@@ -10,7 +10,6 @@ import type { Database } from './types.js';
  * timestamp is set explicitly by the hiscores poller, not trigger-driven).
  */
 const SNAPSHOT_COLUMNS = [
-  'stats',
   'skills',
   'quests',
   'inventory',
@@ -19,7 +18,6 @@ const SNAPSHOT_COLUMNS = [
   'shared_bank',
   'rune_pouch',
   'quiver',
-  'interacting',
   'seed_vault',
   'diary_vars',
   'collection_log',
@@ -32,7 +30,7 @@ const SNAPSHOT_COLUMNS = [
 interface LoginDataRow {
   login_name: string;
   last_updated: Date | null;
-  stats: number[] | null;
+  last_synced_at: Date | null;
   skills: number[] | null;
   quests: Buffer | null;
   inventory: number[] | null;
@@ -41,7 +39,6 @@ interface LoginDataRow {
   shared_bank: number[] | null;
   rune_pouch: number[] | null;
   quiver: number[] | null;
-  interacting: Interacting | null;
   seed_vault: number[] | null;
   diary_vars: number[] | null;
   collection_log: number[] | null;
@@ -78,6 +75,7 @@ export async function getLoginData(
     SELECT
       login_name,
       GREATEST(${greatestExpr}) AS last_updated,
+      last_synced_at,
       ${sql.join(caseExprs, sql`, `)},
       account_type
     FROM osrsmcp.logins
@@ -91,7 +89,6 @@ export async function getLoginData(
 function rowToLoginSnapshot(row: LoginDataRow): LoginSnapshot {
   return {
     name: row.login_name,
-    stats: row.stats ?? undefined,
     skills: row.skills ?? undefined,
     quests: row.quests ? Array.from(row.quests) : undefined,
     inventory: row.inventory ?? undefined,
@@ -100,7 +97,6 @@ function rowToLoginSnapshot(row: LoginDataRow): LoginSnapshot {
     shared_bank: row.shared_bank ?? undefined,
     rune_pouch: row.rune_pouch ?? undefined,
     quiver: row.quiver ?? undefined,
-    interacting: row.interacting ?? undefined,
     seed_vault: row.seed_vault ?? undefined,
     deposited: undefined,
     diary_vars: row.diary_vars ?? undefined,
@@ -111,5 +107,6 @@ function rowToLoginSnapshot(row: LoginDataRow): LoginSnapshot {
     farming_patches: row.farming_patches ?? undefined,
     account_type: row.account_type ?? undefined,
     last_updated: row.last_updated?.toISOString(),
+    last_synced: row.last_synced_at?.toISOString(),
   };
 }

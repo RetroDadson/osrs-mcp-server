@@ -1,13 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   AmILoggedInResponseSchema,
-  ClueCompletionSchema,
-  DeathEventSchema,
-  DEATH_KILLER_MAX_LENGTH,
   LoginUpdateSchema,
   RenameLoginSchema,
   SkillDataPeriodSchema,
-  SlayerTaskCompletionSchema,
   SLAYER_TASK_FIELD_LIMITS,
   SNAPSHOT_PROP_LIMITS,
   validateSnapshotPropLength,
@@ -16,11 +12,12 @@ import {
   type ValidationResult,
 } from '@osrs-mcp/shared';
 import { tokenHash } from '../auth/index.js';
-import { renameLogin } from '../db/logins.js';
+import { markSynced, renameLogin } from '../db/logins.js';
 import { getLoginData } from '../db/login-data.js';
 import { getSkillsForPeriod, type SkillsPeriodTable } from '../db/skills.js';
-import { recordClueCompletion, recordDeath, recordSlayerTaskCompletion, reportAccountType } from '../db/events.js';
+import { recordSyncEvents, reportAccountType } from '../db/events.js';
 import { toPendingUpdate } from './mappers.js';
+import { UpdateRateLimiter } from './update-rate-limiter.js';
 import type { RouteDeps } from './deps.js';
 
 function firstFailure(...results: ValidationResult[]): ValidationResult | undefined {
@@ -38,6 +35,7 @@ const SKILL_PERIOD_TABLE: Record<string, SkillsPeriodTable> = {
 export function registerAuthedRoutes(app: FastifyInstance, deps: RouteDeps): void {
   const loginId = (request: FastifyRequest): string => request.loginId!;
   const loginName = (request: FastifyRequest): string => request.loginName!;
+  const updateRateLimiter = new UpdateRateLimiter(deps.config.updateMinIntervalMs);
 
   app.put('/api/rename', async (request, reply) => {
     const parsed = RenameLoginSchema.safeParse(request.body);
@@ -56,6 +54,14 @@ export function registerAuthedRoutes(app: FastifyInstance, deps: RouteDeps): voi
   });
 
   app.post('/api/update', async (request, reply) => {
+    const decision = updateRateLimiter.check(loginId(request));
+    if (!decision.allowed) {
+      return reply
+        .code(429)
+        .header('Retry-After', String(decision.retryAfterSeconds))
+        .send({ message: 'Too many updates' });
+    }
+
     const parsed = LoginUpdateSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({ message: 'Invalid request body' });
@@ -74,10 +80,22 @@ export function registerAuthedRoutes(app: FastifyInstance, deps: RouteDeps): voi
       ),
       validateOptionalStringLength('slayer_task.task', update.slayer_task?.task, SLAYER_TASK_FIELD_LIMITS.task),
       validateOptionalStringLength('slayer_task.master', update.slayer_task?.master, SLAYER_TASK_FIELD_LIMITS.master),
+      ...(update.events ?? []).flatMap((event, i) =>
+        event.type === 'slayer_task_completed'
+          ? [
+              validateOptionalStringLength(`events[${i}].task`, event.task, SLAYER_TASK_FIELD_LIMITS.task),
+              validateOptionalStringLength(`events[${i}].master`, event.master, SLAYER_TASK_FIELD_LIMITS.master),
+            ]
+          : [],
+      ),
     );
     if (failure) {
       return reply.code(400).send({ message: failure.message });
     }
+
+    // Events are written straight away (not batched) and before the snapshot is queued: if this
+    // throws, the plugin gets a 500 and re-sends both, and the transaction means nothing duplicates.
+    await recordSyncEvents(deps.db, loginId(request), update.events ?? []);
 
     // The plugin only sends account_type when it changes (normally once per session), so a
     // direct write is cheap and keeps it out of the trigger-stamped batched columns.
@@ -86,57 +104,8 @@ export function registerAuthedRoutes(app: FastifyInstance, deps: RouteDeps): voi
     }
 
     deps.batcher.enqueue(toPendingUpdate(loginId(request), update));
+    await markSynced(deps.db, loginId(request));
     return reply.code(200).send();
-  });
-
-  app.post('/api/slayer-task-completed', async (request, reply) => {
-    const parsed = SlayerTaskCompletionSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ message: 'Invalid request body' });
-    }
-    const { task, master, amount_completed, outcome } = parsed.data;
-
-    const failure = firstFailure(
-      validateOptionalStringLength('task', task, SLAYER_TASK_FIELD_LIMITS.task),
-      validateOptionalStringLength('master', master, SLAYER_TASK_FIELD_LIMITS.master),
-    );
-    if (failure) {
-      return reply.code(400).send({ message: failure.message });
-    }
-
-    await recordSlayerTaskCompletion(deps.db, loginId(request), {
-      task,
-      master: master ?? null,
-      amountCompleted: amount_completed,
-      outcome,
-    });
-    return reply.code(201).send();
-  });
-
-  app.post('/api/clue-completed', async (request, reply) => {
-    const parsed = ClueCompletionSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ message: 'Invalid request body' });
-    }
-    const { tier } = parsed.data;
-
-    await recordClueCompletion(deps.db, loginId(request), tier);
-    return reply.code(201).send();
-  });
-
-  app.post('/api/death', async (request, reply) => {
-    const parsed = DeathEventSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ message: 'Invalid request body' });
-    }
-    const { killer } = parsed.data;
-    const failure = validateOptionalStringLength('killer', killer, DEATH_KILLER_MAX_LENGTH);
-    if (failure && !failure.ok) {
-      return reply.code(400).send({ message: failure.message });
-    }
-
-    await recordDeath(deps.db, loginId(request), { killer: killer ?? null });
-    return reply.code(201).send();
   });
 
   app.get<{ Querystring: { from_time?: string } }>('/api/get-data', async (request, reply) => {
